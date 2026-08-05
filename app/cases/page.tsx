@@ -36,9 +36,9 @@ export default async function CasesPage() {
                 </span>
               </div>
               <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-                <span>{(c.case_state as { state: string } | null)?.state ?? "unknown"}</span>
+                <span>{(c.case_state as unknown as { state: string } | null)?.state ?? "unknown"}</span>
                 <span>·</span>
-                <span>{(c.lawyers as { full_name: string } | null)?.full_name ?? "Unassigned"}</span>
+                <span>{(c.lawyers as unknown as { full_name: string } | null)?.full_name ?? "Unassigned"}</span>
               </div>
             </Link>
           ))}

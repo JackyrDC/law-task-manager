@@ -29,6 +29,6 @@ export async function getCurrentLawyer(
     firm_id: lawyer.firm_id,
     full_name: lawyer.full_name,
     role: lawyer.role,
-    firm_name: (lawyer.firms as { name: string } | null)?.name ?? null,
+    firm_name: (lawyer.firms as unknown as { name: string } | null)?.name ?? null,
   };
 }

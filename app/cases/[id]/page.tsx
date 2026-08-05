@@ -58,7 +58,7 @@ export default async function CaseDetailPage(props: PageProps<"/cases/[id]">) {
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             {caseRow.reference_code} ·{" "}
-            {(caseRow.case_state as { state: string } | null)?.state ?? "unknown"}
+            {(caseRow.case_state as unknown as { state: string } | null)?.state ?? "unknown"}
           </p>
         </div>
 
