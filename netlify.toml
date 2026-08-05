@@ -1,0 +1,11 @@
+[build.environment]
+  # NEXT_PUBLIC_* vars are meant to ship in the client bundle by design (that's
+  # what the prefix means) — Netlify's generic secrets scanner doesn't know
+  # that convention, so it flags them as leaked secrets. They are protected by
+  # Supabase RLS, not by secrecy.
+  SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+  # HF_TOKEN only shows up in Turbopack's persistent build cache (.sst files),
+  # never in any served chunk (static/, functions-internal/, edge-functions/).
+  # That cache directory isn't served to users, so it's safe to exclude from
+  # the scan rather than whitelisting the key everywhere.
+  SECRETS_SCAN_OMIT_PATHS = ".netlify/.next/cache/**"
