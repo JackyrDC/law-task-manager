@@ -1,8 +1,7 @@
 import "server-only";
-import { InferenceClient } from "@huggingface/inference";
 import { z } from "zod";
 
-const MODEL = "Qwen/Qwen3.6-35B-A3B";
+const MODEL = "gpt-5";
 const MAX_INPUT_CHARS = 15_000;
 
 const ProposedTaskSchema = z.object({
@@ -20,8 +19,6 @@ const ProposedTaskSchema = z.object({
 const ProposedTasksSchema = z.array(ProposedTaskSchema);
 
 export type ProposedTask = z.infer<typeof ProposedTaskSchema>;
-
-const client = new InferenceClient(process.env.HF_TOKEN);
 
 function buildSystemPrompt(): string {
   return `You extract actionable legal tasks from a law firm case document.
@@ -49,28 +46,96 @@ function parseJsonArray(raw: string): unknown {
 }
 
 async function callModel(text: string, previousError?: string): Promise<string> {
-  const messages = [
+  const apiKey = process.env.AZURE_FOUNDRY_API_KEY?.trim();
+  const endpoint = process.env.AZURE_API?.trim();
+
+  if (!apiKey || !endpoint) {
+    throw new Error("AZURE_API and AZURE_FOUNDRY_API_KEY must be configured.");
+  }
+
+  const url = new URL(endpoint);
+  if (url.protocol !== "https:") {
+    throw new Error("AZURE_API must use HTTPS.");
+  }
+  if (!url.pathname.endsWith("/responses")) {
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/responses`;
+  }
+
+  const input = [
     { role: "system", content: buildSystemPrompt() },
     { role: "user", content: text },
   ];
-
   if (previousError) {
-    messages.push({
+    input.push({
       role: "user",
       content: `Your previous response failed validation with this error. Respond again with a corrected JSON array only:\n${previousError}`,
     });
   }
 
-  const response = await client.chatCompletion({
-    model: MODEL,
-    messages,
-    temperature: 0.1,
-    max_tokens: 2000,
-    repetition_penalty: 1.0,
-    reasoning_effort: "none",
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": apiKey,
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      input,
+      max_output_tokens: 2000,
+    }),
+    cache: "no-store",
   });
 
-  return response.choices[0]?.message?.content ?? "";
+  if (!response.ok) {
+    throw new Error(`Azure Foundry request failed with status ${response.status}.`);
+  }
+
+  const result: unknown = await response.json();
+  if (typeof result !== "object" || result === null) {
+    throw new Error("Azure Foundry returned an invalid response.");
+  }
+
+  if ("output_text" in result && typeof result.output_text === "string") {
+    return result.output_text;
+  }
+
+  if (!("output" in result) || !Array.isArray(result.output)) {
+    throw new Error("Azure Foundry response did not contain generated text.");
+  }
+
+  const output: unknown[] = result.output;
+  const outputText = output
+    .flatMap((item: unknown) => {
+      if (
+        typeof item !== "object" ||
+        item === null ||
+        !("content" in item) ||
+        !Array.isArray(item.content)
+      ) {
+        return [];
+      }
+
+      return item.content.flatMap((content: unknown) => {
+        if (
+          typeof content === "object" &&
+          content !== null &&
+          "type" in content &&
+          content.type === "output_text" &&
+          "text" in content &&
+          typeof content.text === "string"
+        ) {
+          return [content.text];
+        }
+        return [];
+      });
+    })
+    .join("");
+
+  if (!outputText.trim()) {
+    throw new Error("Azure Foundry response did not include output text.");
+  }
+
+  return outputText;
 }
 
 function safeParseModelOutput(
@@ -102,7 +167,7 @@ export async function extractTasksFromText(text: string): Promise<ProposedTask[]
   }
 
   if (!result.success) {
-    return [];
+    throw new Error(`Azure Foundry did not return valid task JSON: ${result.error}`);
   }
 
   return result.data.filter((task) => truncated.includes(task.source_excerpt));

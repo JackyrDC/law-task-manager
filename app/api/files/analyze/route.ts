@@ -30,7 +30,19 @@ export async function POST(request: Request) {
     return Response.json({ error: "File not found" }, { status: 404 });
   }
 
-  const proposedTasks = await extractTasksFromText(text);
+  let proposedTasks: Awaited<ReturnType<typeof extractTasksFromText>>;
+  try {
+    proposedTasks = await extractTasksFromText(text);
+  } catch (error) {
+    console.error("Task extraction failed", error);
+    return Response.json(
+      {
+        error:
+          error instanceof Error ? error.message : "Task extraction failed.",
+      },
+      { status: 502 },
+    );
+  }
 
   if (proposedTasks.length === 0) {
     return Response.json({ proposed: 0 });
