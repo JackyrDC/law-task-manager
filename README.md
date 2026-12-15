@@ -20,30 +20,32 @@ Law Task Manager is a web app for law firms to organize cases, documents, and ta
 ```mermaid
 flowchart TD
     A[Select a case and document] --> B[Extract text in the browser]
-    B --> C[Upload original file to Supabase Storage]
-    C --> D[Save file metadata in the files table]
-    D --> E{At least 200 extracted characters?}
-    E -->|No| F[Set sin_texto and skip AI analysis]
-    E -->|Yes| G[Send fileId and text to /api/files/analyze]
-    G --> H[Check session and file record]
-    H --> I[Request task suggestions from Azure AI Foundry]
-    I --> J[Validate JSON, fields, and source excerpts]
-    J -->|Invalid| K[Retry once]
-    K --> L[Validate the retry]
-    L -->|Invalid| X[Return an error to the form]
-    J -->|Valid| M{Any suggestions?}
-    L -->|Valid| M
-    M -->|No| N[Show zero proposed tasks]
-    M -->|Yes| O[Save tasks with proposed status]
-    O --> P[Lawyer reviews and decides]
+    B --> C[POST original file to /api/files/upload]
+    C --> D[Authenticate and enforce 3 documents/hour per user and IP]
+    D --> E[Upload to Supabase Storage and save metadata]
+    E --> F{At least 200 extracted characters?}
+    F -->|No| G[Set sin_texto and skip AI analysis]
+    F -->|Yes| H[Send fileId and text to /api/files/analyze]
+    H --> I[Check session and file record]
+    I --> J[Request task suggestions from Azure AI Foundry]
+    J --> K[Validate JSON, fields, and source excerpts]
+    K -->|Invalid| L[Retry once]
+    L --> M[Validate the retry]
+    M -->|Invalid| X[Return an error to the form]
+    K -->|Valid| N{Any suggestions?}
+    M -->|Valid| N
+    N -->|No| O[Show zero proposed tasks]
+    N -->|Yes| P[Save tasks with proposed status]
+    P --> Q[Lawyer reviews and decides]
 ```
 
 1. Text extraction runs in the browser: PDF.js handles PDFs and Mammoth handles DOCX.
-2. The original file and its metadata are saved to Supabase before analysis. If the extracted text is shorter than 200 characters, the file is kept, its status is set to `sin_texto`, and Azure is not called. Scanned documents without a text layer are not OCR-processed.
-3. The analysis endpoint checks the authenticated session and the file record. It sends Foundry at most the first 15,000 characters of extracted text.
-4. The model is asked for a JSON array of tasks, or an empty array if it finds no actionable items. Each task includes a title, description, optional due date, priority (`alta`, `media`, or `baja`), source excerpt, and confidence. Dates must be explicit in the document, and each excerpt must match the text verbatim.
-5. The response is validated before it is saved. Invalid JSON or fields trigger one retry; a second invalid response is reported as an error rather than as an empty review.
-6. Valid suggestions are saved with status `propuesta` and appear under **Needs review**. A lawyer can accept, discard, complete, edit, or delete them. The AI never accepts a task automatically.
+2. The original file is sent to `/api/files/upload`, which authenticates the lawyer and enforces a rolling limit of three documents per hour for both the lawyer and client IP. Supabase enforces this across app instances using an atomic database function; the IP is stored only as a SHA-256 hash. Apply `supabase/migrations/20261214215300_document_upload_rate_limit.sql` to Supabase before deploying. The hosting proxy must provide a trustworthy client IP in `x-nf-client-connection-ip` or `x-real-ip`. A restrictive Storage policy blocks direct client uploads, and the API writes to Storage with the server-only service role key after checking the limit.
+3. If the extracted text is shorter than 200 characters, the file is kept, its status is set to `sin_texto`, and Azure is not called. Scanned documents without a text layer are not OCR-processed.
+4. The analysis endpoint checks the authenticated session and the file record. It sends Foundry at most the first 15,000 characters of extracted text.
+5. The model is asked for a JSON array of tasks, or an empty array if it finds no actionable items. Document contents are passed as untrusted data; system instructions explicitly tell the model to ignore instructions embedded in the document. Each task includes a title, description, optional due date, priority (`alta`, `media`, or `baja`), source excerpt, and confidence. Dates must be explicit in the document, and each excerpt must match the text verbatim.
+6. The response is validated before it is saved. Invalid JSON or fields trigger one retry; a second invalid response is reported as an error rather than as an empty review.
+7. Valid suggestions are saved with status `propuesta` and appear under **Needs review**. A lawyer can accept, discard, complete, edit, or delete them. The AI never accepts a task automatically.
 
 The file picker also lists `.doc`, but the current Word extractor uses Mammoth, which supports DOCX; legacy binary DOC files are not currently supported.
 
@@ -51,7 +53,8 @@ The file picker also lists `.doc`, but the current Word extractor uses Mammoth, 
 
 ```mermaid
 flowchart LR
-    F[File in browser] -->|Original binary| S[Supabase Storage: cases_files]
+    F[File in browser] -->|Original binary| U[Next.js server: /api/files/upload]
+    U -->|Rate-limited upload| S[Supabase Storage: cases_files]
     F -->|Extracted text| R[Next.js server: /api/files/analyze]
     R -->|Limited text and prompt| A[Azure AI Foundry: Responses API]
     K[AZURE_FOUNDRY_API_KEY] -. api-key header, server only .-> A
@@ -60,6 +63,7 @@ flowchart LR
 ```
 
 - **The file binary is not sent to Azure.** The browser extracts text; the original file is stored in Supabase Storage.
+- Document uploads go through the authenticated API and are limited to three per hour per lawyer and IP.
 - The Azure request is made on the server. Foundry receives the prompt and extracted text, but not the file, `fileId`, or Supabase credentials.
 - The app uses the Responses API with model `gpt-5`. It stores only validated task fields and their source excerpts in `tasks`; it does not persist the complete Azure response.
 - `AZURE_FOUNDRY_API_KEY` must stay server-side. Never expose it with a `NEXT_PUBLIC_` prefix or in browser code.
@@ -87,9 +91,12 @@ Requirements: Node.js 22.13 or later (or 24 or later) and pnpm 10.26.2.
    ```dotenv
    NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+   SUPABASE_SERVICE_ROLE_KEY=<server-only-service-role-key>
    AZURE_API=https://<resource>.services.ai.azure.com/openai/v1/responses
    AZURE_FOUNDRY_API_KEY=<azure-foundry-api-key>
    ```
+
+   `SUPABASE_SERVICE_ROLE_KEY` is used only by the upload API to write to Storage after rate-limit checks. Never expose it with a `NEXT_PUBLIC_` prefix or in browser code.
 
    `AZURE_API` can also be the base URL ending in `/openai/v1`; the app adds `/responses` when needed. Azure must have a deployment available under the name `gpt-5`.
 
@@ -142,30 +149,32 @@ Law Task Manager es una aplicación web para que un despacho organice expediente
 ```mermaid
 flowchart TD
     A[Seleccionar expediente y documento] --> B[Extraer texto en el navegador]
-    B --> C[Subir archivo original a Supabase Storage]
-    C --> D[Guardar metadatos en la tabla files]
-    D --> E{¿Al menos 200 caracteres extraídos?}
-    E -->|No| F[Marcar sin_texto y omitir el análisis]
-    E -->|Sí| G[Enviar fileId y texto a /api/files/analyze]
-    G --> H[Validar sesión y registro del archivo]
-    H --> I[Solicitar propuestas a Azure AI Foundry]
-    I --> J[Validar JSON, campos y fragmentos de origen]
-    J -->|Inválida| K[Reintentar una vez]
-    K --> L[Validar el reintento]
-    L -->|Inválido| X[Devolver error al formulario]
-    J -->|Válida| M{¿Hay propuestas?}
-    L -->|Válido| M
-    M -->|No| N[Mostrar cero tareas propuestas]
-    M -->|Sí| O[Guardar tareas con estado propuesta]
-    O --> P[Revisión y decisión del abogado]
+    B --> C[POST original a /api/files/upload]
+    C --> D[Autenticar y limitar 3 documentos/hora por usuario e IP]
+    D --> E[Subir a Supabase Storage y guardar metadatos]
+    E --> F{¿Al menos 200 caracteres extraídos?}
+    F -->|No| G[Marcar sin_texto y omitir el análisis]
+    F -->|Sí| H[Enviar fileId y texto a /api/files/analyze]
+    H --> I[Validar sesión y registro del archivo]
+    I --> J[Solicitar propuestas a Azure AI Foundry]
+    J --> K[Validar JSON, campos y fragmentos de origen]
+    K -->|Inválida| L[Reintentar una vez]
+    L --> M[Validar el reintento]
+    M -->|Inválido| X[Devolver error al formulario]
+    K -->|Válida| N{¿Hay propuestas?}
+    M -->|Válido| N
+    N -->|No| O[Mostrar cero tareas propuestas]
+    N -->|Sí| P[Guardar tareas con estado propuesta]
+    P --> Q[Revisión y decisión del abogado]
 ```
 
 1. La extracción de texto ocurre en el navegador: PDF.js procesa los PDF y Mammoth procesa DOCX.
-2. El archivo original y sus metadatos se guardan en Supabase antes del análisis. Si el texto extraído tiene menos de 200 caracteres, se conserva el archivo, se marca `sin_texto` y no se llama a Azure. Los documentos escaneados sin capa de texto no pasan por OCR.
-3. El endpoint de análisis verifica la sesión autenticada y el registro del archivo. Envía a Foundry como máximo los primeros 15.000 caracteres del texto extraído.
-4. Se solicita una lista JSON de tareas, o una lista vacía si no hay acciones. Cada tarea incluye título, descripción, fecha límite opcional, prioridad (`alta`, `media` o `baja`), fragmento de origen y confianza. La fecha debe aparecer explícitamente en el documento y el fragmento debe coincidir literalmente con el texto.
-5. La respuesta se valida antes de guardarse. Si el JSON o los campos no son válidos, se reintenta una vez; un segundo resultado inválido se informa como error, no como una revisión vacía.
-6. Las sugerencias válidas se guardan con estado `propuesta` y aparecen en **Needs review**. Un abogado puede aceptarlas, descartarlas, completarlas, editarlas o eliminarlas. La IA nunca acepta una tarea automáticamente.
+2. El archivo original se envía a `/api/files/upload`, que autentica al abogado y aplica un límite móvil de tres documentos por hora tanto para el abogado como para la IP del cliente. Supabase aplica el límite entre instancias mediante una función atómica; la IP se almacena solo como hash SHA-256. Antes de desplegar, aplica `supabase/migrations/20261214215300_document_upload_rate_limit.sql` a Supabase. El proxy de alojamiento debe proporcionar una IP confiable en `x-nf-client-connection-ip` o `x-real-ip`. Una política restrictiva de Storage bloquea cargas directas desde el cliente, y la API sube los archivos con la clave service role solo del servidor tras validar el límite.
+3. Si el texto extraído tiene menos de 200 caracteres, se conserva el archivo, se marca `sin_texto` y no se llama a Azure. Los documentos escaneados sin capa de texto no pasan por OCR.
+4. El endpoint de análisis verifica la sesión autenticada y el registro del archivo. Envía a Foundry como máximo los primeros 15.000 caracteres del texto extraído.
+5. Se solicita una lista JSON de tareas, o una lista vacía si no hay acciones. El contenido del documento se pasa como datos no confiables y las instrucciones del sistema indican explícitamente al modelo que ignore las instrucciones incrustadas en él. Cada tarea incluye título, descripción, fecha límite opcional, prioridad (`alta`, `media` o `baja`), fragmento de origen y confianza. La fecha debe aparecer explícitamente en el documento y el fragmento debe coincidir literalmente con el texto.
+6. La respuesta se valida antes de guardarse. Si el JSON o los campos no son válidos, se reintenta una vez; un segundo resultado inválido se informa como error, no como una revisión vacía.
+7. Las sugerencias válidas se guardan con estado `propuesta` y aparecen en **Needs review**. Un abogado puede aceptarlas, descartarlas, completarlas, editarlas o eliminarlas. La IA nunca acepta una tarea automáticamente.
 
 El selector también muestra `.doc`, pero el extractor de Word usa Mammoth, que procesa DOCX; los archivos DOC binarios antiguos no están soportados actualmente.
 
@@ -173,7 +182,8 @@ El selector también muestra `.doc`, pero el extractor de Word usa Mammoth, que 
 
 ```mermaid
 flowchart LR
-    F[Archivo en el navegador] -->|Binario original| S[Supabase Storage: cases_files]
+    F[Archivo en el navegador] -->|Binario original| U[Servidor Next.js: /api/files/upload]
+    U -->|Carga limitada| S[Supabase Storage: cases_files]
     F -->|Texto extraído| R[Servidor Next.js: /api/files/analyze]
     R -->|Texto limitado y prompt| A[Azure AI Foundry: Responses API]
     K[AZURE_FOUNDRY_API_KEY] -. encabezado api-key, solo servidor .-> A
@@ -182,6 +192,7 @@ flowchart LR
 ```
 
 - **El binario no se envía a Azure.** El navegador extrae el texto; el archivo original se guarda en Supabase Storage.
+- Las cargas pasan por la API autenticada y se limitan a tres por hora por abogado e IP.
 - La llamada a Azure se realiza en el servidor. Foundry recibe el prompt y el texto extraído, pero no el archivo, el `fileId` ni las credenciales de Supabase.
 - La aplicación usa Responses API con el modelo `gpt-5`. Solo guarda en `tasks` los campos validados de las tareas y sus fragmentos de origen; no persiste la respuesta completa de Azure.
 - `AZURE_FOUNDRY_API_KEY` debe permanecer en el servidor. No uses el prefijo `NEXT_PUBLIC_` ni la expongas en código del navegador.
@@ -209,9 +220,12 @@ Requisitos: Node.js 22.13 o superior (o 24 o superior) y pnpm 10.26.2.
    ```dotenv
    NEXT_PUBLIC_SUPABASE_URL=https://<proyecto>.supabase.co
    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<clave-publicable-de-supabase>
+   SUPABASE_SERVICE_ROLE_KEY=<clave-service-role-solo-servidor>
    AZURE_API=https://<recurso>.services.ai.azure.com/openai/v1/responses
    AZURE_FOUNDRY_API_KEY=<clave-de-azure-foundry>
    ```
+
+   `SUPABASE_SERVICE_ROLE_KEY` solo la usa la API de carga para escribir en Storage después de validar el límite. No la expongas con el prefijo `NEXT_PUBLIC_` ni en código del navegador.
 
    `AZURE_API` también puede ser la URL base terminada en `/openai/v1`; la aplicación agrega `/responses` cuando hace falta. Azure debe tener un deployment disponible con el nombre `gpt-5`.
 

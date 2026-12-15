@@ -62,7 +62,7 @@ export default async function CaseDetailPage(props: PageProps<"/cases/[id]">) {
           </p>
         </div>
 
-        <UploadForm caseId={caseId} firmId={lawyer.firm_id} />
+        <UploadForm caseId={caseId} />
 
         <section className="flex flex-col gap-2">
           <h2 className="text-lg font-medium text-black dark:text-zinc-50">

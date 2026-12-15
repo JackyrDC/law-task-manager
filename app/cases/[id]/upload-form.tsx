@@ -2,16 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/utils/supabase/client";
 import { extractDocumentText } from "@/utils/ai/parse-document";
-import { createFile } from "./actions";
 
 type UploadFormProps = {
   caseId: number;
-  firmId: string;
 };
 
-export function UploadForm({ caseId, firmId }: UploadFormProps) {
+export function UploadForm({ caseId }: UploadFormProps) {
   const router = useRouter();
   const [status, setStatus] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -29,27 +26,37 @@ export function UploadForm({ caseId, firmId }: UploadFormProps) {
       const hasText = text.length >= 200;
 
       setStatus("Uploading file...");
-      const supabase = createClient();
-      const path = `${firmId}/${caseId}/${Date.now()}-${file.name}`;
-      const { error: uploadError } = await supabase.storage
-        .from("cases_files")
-        .upload(path, file, { contentType: file.type });
+      const uploadData = new FormData();
+      uploadData.set("caseId", String(caseId));
+      uploadData.set("extractedChars", String(text.length));
+      uploadData.set("file", file);
+      const uploadResponse = await fetch("/api/files/upload", {
+        method: "POST",
+        body: uploadData,
+      });
+      const uploadResult: unknown = await uploadResponse.json();
 
-      if (uploadError) {
-        setStatus(`Upload failed: ${uploadError.message}`);
+      if (!uploadResponse.ok) {
+        const error =
+          typeof uploadResult === "object" &&
+          uploadResult !== null &&
+          "error" in uploadResult &&
+          typeof uploadResult.error === "string"
+            ? uploadResult.error
+            : "unknown error";
+        setStatus(`Upload failed: ${error}`);
         return;
       }
 
-      setStatus("Saving file record...");
-      const { fileId } = await createFile({
-        caseId,
-        storagePath: path,
-        originalName: file.name,
-        mimeType: file.type,
-        sizeBytes: file.size,
-        parseStatus: hasText ? "extraido" : "sin_texto",
-        extractedChars: text.length,
-      });
+      if (
+        typeof uploadResult !== "object" ||
+        uploadResult === null ||
+        !("fileId" in uploadResult) ||
+        typeof uploadResult.fileId !== "number"
+      ) {
+        throw new Error("Upload response did not contain a file ID.");
+      }
+      const fileId = uploadResult.fileId;
 
       if (!hasText) {
         setStatus(
