@@ -4,14 +4,6 @@ import { getCurrentLawyer } from "@/utils/supabase/dal";
 import { extractTasksFromText } from "@/utils/ai/extract-tasks";
 
 export async function POST(request: Request) {
-  const body = await request.json();
-  const fileId = Number(body?.fileId);
-  const text = typeof body?.text === "string" ? body.text : "";
-
-  if (!fileId || !text) {
-    return Response.json({ error: "fileId and text are required" }, { status: 400 });
-  }
-
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
   const lawyer = await getCurrentLawyer(supabase);
@@ -20,13 +12,51 @@ export async function POST(request: Request) {
     return Response.json({ error: "Not authenticated" }, { status: 401 });
   }
 
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const fileId =
+    typeof body === "object" &&
+    body !== null &&
+    "fileId" in body &&
+    (typeof body.fileId === "number" || typeof body.fileId === "string")
+      ? Number(body.fileId)
+      : NaN;
+  const text =
+    typeof body === "object" &&
+    body !== null &&
+    "text" in body &&
+    typeof body.text === "string"
+      ? body.text
+      : "";
+
+  if (!Number.isSafeInteger(fileId) || fileId <= 0 || !text) {
+    return Response.json({ error: "fileId and text are required" }, { status: 400 });
+  }
+
   const { data: file } = await supabase
     .from("files")
-    .select("id, related_case")
+    .select("id, related_case, firm_id")
     .eq("id", fileId)
+    .eq("firm_id", lawyer.firm_id)
     .single();
 
   if (!file) {
+    return Response.json({ error: "File not found" }, { status: 404 });
+  }
+
+  const { data: caseRow } = await supabase
+    .from("cases")
+    .select("id")
+    .eq("id", file.related_case)
+    .eq("firm_id", lawyer.firm_id)
+    .maybeSingle();
+
+  if (!caseRow) {
     return Response.json({ error: "File not found" }, { status: 404 });
   }
 

@@ -100,6 +100,7 @@ export async function POST(request: Request) {
     .from("cases")
     .select("id")
     .eq("id", caseId)
+    .eq("firm_id", lawyer.firm_id)
     .single();
 
   if (!caseRow) {

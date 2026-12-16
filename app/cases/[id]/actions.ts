@@ -26,6 +26,21 @@ export async function createTask(caseId: number, formData: FormData) {
     throw new Error("Not authenticated");
   }
 
+  if (!Number.isSafeInteger(caseId) || caseId <= 0) {
+    throw new Error("Invalid case");
+  }
+
+  const { data: caseRow } = await supabase
+    .from("cases")
+    .select("id")
+    .eq("id", caseId)
+    .eq("firm_id", lawyer.firm_id)
+    .maybeSingle();
+
+  if (!caseRow) {
+    throw new Error("Case not found or not authorized");
+  }
+
   const { error } = await supabase.from("tasks").insert({
     firm_id: lawyer.firm_id,
     case_id: caseId,
@@ -56,8 +71,13 @@ export async function updateTask(
 ) {
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  const lawyer = await getCurrentLawyer(supabase);
 
-  const { error } = await supabase
+  if (!lawyer) {
+    throw new Error("Not authenticated");
+  }
+
+  const { data, error } = await supabase
     .from("tasks")
     .update({
       title: input.title,
@@ -65,10 +85,17 @@ export async function updateTask(
       due_date: input.dueDate,
       priority: input.priority,
     })
-    .eq("id", taskId);
+    .eq("id", taskId)
+    .eq("case_id", caseId)
+    .eq("firm_id", lawyer.firm_id)
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("Task not found or not authorized");
   }
 
   revalidatePath(`/cases/${caseId}`);
@@ -81,14 +108,26 @@ export async function updateTaskStatus(
 ) {
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  const lawyer = await getCurrentLawyer(supabase);
 
-  const { error } = await supabase
+  if (!lawyer) {
+    throw new Error("Not authenticated");
+  }
+
+  const { data, error } = await supabase
     .from("tasks")
     .update({ status })
-    .eq("id", taskId);
+    .eq("id", taskId)
+    .eq("case_id", caseId)
+    .eq("firm_id", lawyer.firm_id)
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("Task not found or not authorized");
   }
 
   revalidatePath(`/cases/${caseId}`);
@@ -97,11 +136,26 @@ export async function updateTaskStatus(
 export async function deleteTask(taskId: string, caseId: number) {
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  const lawyer = await getCurrentLawyer(supabase);
 
-  const { error } = await supabase.from("tasks").delete().eq("id", taskId);
+  if (!lawyer) {
+    throw new Error("Not authenticated");
+  }
+
+  const { data, error } = await supabase
+    .from("tasks")
+    .delete()
+    .eq("id", taskId)
+    .eq("case_id", caseId)
+    .eq("firm_id", lawyer.firm_id)
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("Task not found or not authorized");
   }
 
   revalidatePath(`/cases/${caseId}`);

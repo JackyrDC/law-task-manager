@@ -1,15 +1,23 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
+import { getCurrentLawyer } from "@/utils/supabase/dal";
 import { Header } from "../header";
 
 export default async function CasesPage() {
   const cookieStore = await cookies();
   const supabase = createClient(cookieStore);
+  const lawyer = await getCurrentLawyer(supabase);
+
+  if (!lawyer) {
+    redirect("/login");
+  }
 
   const { data: cases } = await supabase
     .from("cases")
     .select("id, title, reference_code, case_state(state), lawyers(full_name)")
+    .eq("firm_id", lawyer.firm_id)
     .order("id");
 
   return (

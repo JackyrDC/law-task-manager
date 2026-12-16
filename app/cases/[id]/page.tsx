@@ -24,6 +24,7 @@ export default async function CaseDetailPage(props: PageProps<"/cases/[id]">) {
     .from("cases")
     .select("id, title, reference_code, case_state(state)")
     .eq("id", caseId)
+    .eq("firm_id", lawyer.firm_id)
     .single();
 
   if (!caseRow) {
@@ -35,6 +36,7 @@ export default async function CaseDetailPage(props: PageProps<"/cases/[id]">) {
       .from("files")
       .select("id, original_name, parse_status, extracted_chars, created_at")
       .eq("related_case", caseId)
+      .eq("firm_id", lawyer.firm_id)
       .order("created_at", { ascending: false }),
     supabase
       .from("tasks")
@@ -42,6 +44,7 @@ export default async function CaseDetailPage(props: PageProps<"/cases/[id]">) {
         "id, title, description, due_date, priority, status, source_excerpt, confidence, created_by_ai",
       )
       .eq("case_id", caseId)
+      .eq("firm_id", lawyer.firm_id)
       .order("created_at", { ascending: false }),
   ]);
 

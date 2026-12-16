@@ -117,7 +117,13 @@ corepack pnpm dev      # Development server
 corepack pnpm lint     # ESLint
 corepack pnpm build    # Production build
 corepack pnpm start    # Production server
+corepack pnpm test     # Unit and route-handler integration tests
 ```
+
+The Vitest suite covers task-action authentication and firm scoping, plus the
+unauthenticated and cross-firm behavior of the file API handlers. The route
+integration tests mock Supabase; they do not replace verification of the
+database's deployed RLS policies.
 
 ## Key code
 
@@ -246,7 +252,13 @@ corepack pnpm dev      # Servidor de desarrollo
 corepack pnpm lint     # ESLint
 corepack pnpm build    # Compilación de producción
 corepack pnpm start    # Servidor de producción
+corepack pnpm test     # Pruebas unitarias e integración de Route Handlers
 ```
+
+La suite Vitest cubre la autenticación y el alcance por despacho de las acciones
+de tareas, además de las respuestas de la API de archivos ante solicitudes sin
+sesión o fuera del despacho. Las pruebas de integración simulan Supabase; no
+sustituyen la verificación de las políticas RLS desplegadas en la base de datos.
 
 ## Código principal
 
