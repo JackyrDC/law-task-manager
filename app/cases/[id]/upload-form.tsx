@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { extractDocumentText } from "@/utils/ai/parse-document";
 
 type UploadFormProps = {
   caseId: number;
@@ -21,14 +20,9 @@ export function UploadForm({ caseId }: UploadFormProps) {
     setIsUploading(true);
 
     try {
-      setStatus("Extracting text...");
-      const text = await extractDocumentText(file);
-      const hasText = text.length >= 200;
-
       setStatus("Uploading file...");
       const uploadData = new FormData();
       uploadData.set("caseId", String(caseId));
-      uploadData.set("extractedChars", String(text.length));
       uploadData.set("file", file);
       const uploadResponse = await fetch("/api/files/upload", {
         method: "POST",
@@ -58,28 +52,42 @@ export function UploadForm({ caseId }: UploadFormProps) {
       }
       const fileId = uploadResult.fileId;
 
-      if (!hasText) {
-        setStatus(
-          "Uploaded. This document has no extractable text — skipped AI analysis.",
-        );
-        router.refresh();
-        return;
-      }
-
       setStatus("Analyzing document...");
       const response = await fetch("/api/files/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileId, text }),
+        body: JSON.stringify({ fileId }),
       });
-      const result = await response.json();
+      const result: unknown = await response.json();
 
       if (!response.ok) {
-        setStatus(`Analysis failed: ${result.error ?? "unknown error"}`);
+        const error =
+          typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : "unknown error";
+        setStatus(`Analysis failed: ${error}`);
         return;
       }
 
-      setStatus(`Done. ${result.proposed} task(s) proposed.`);
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        !("proposed" in result) ||
+        typeof result.proposed !== "number"
+      ) {
+        throw new Error("Analysis response did not contain a proposal count.");
+      }
+
+      if ("noText" in result && result.noText === true) {
+        setStatus(
+          "Uploaded. This document has no extractable text — skipped AI analysis.",
+        );
+      } else {
+        setStatus(`Done. ${result.proposed} task(s) proposed.`);
+      }
       router.refresh();
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Something went wrong.");
@@ -95,7 +103,7 @@ export function UploadForm({ caseId }: UploadFormProps) {
       </label>
       <input
         type="file"
-        accept=".pdf,.doc,.docx"
+        accept=".pdf,.docx"
         disabled={isUploading}
         onChange={handleFileChange}
         className="text-sm text-zinc-700 dark:text-zinc-300"

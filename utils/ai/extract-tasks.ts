@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const MODEL = "gpt-5";
 const MAX_INPUT_CHARS = 15_000;
+const MODEL_REQUEST_TIMEOUT_MS = 15_000;
 
 const ProposedTaskSchema = z.object({
   title: z.string().min(1).max(200),
@@ -89,6 +90,7 @@ async function callModel(text: string, previousError?: string): Promise<string> 
       max_output_tokens: 2000,
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(MODEL_REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {
