@@ -7,12 +7,44 @@ import {
   extractDocumentTextFromBuffer,
   MAX_DOCUMENT_BYTES,
 } from "@/utils/ai/extract-document-text";
-import { extractTasksFromText } from "@/utils/ai/extract-tasks";
+import {
+  extractTasksFromText,
+  TaskExtractionError,
+} from "@/utils/ai/extract-tasks";
 
 const MAX_ANALYZE_REQUEST_BYTES = 1024;
 const MIN_ANALYSIS_TEXT_CHARS = 200;
 
 export const maxDuration = 60;
+
+type AnalysisClaim = {
+  status: string;
+  lease_token?: string;
+  proposed_count?: number;
+  retry_after_seconds?: number;
+};
+
+function isAnalysisClaim(value: unknown): value is AnalysisClaim {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    typeof value.status === "string"
+  );
+}
+
+function isRetryableStorageError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("statusCode" in error)) {
+    return true;
+  }
+  const statusCode = Number(error.statusCode);
+  return (
+    !Number.isInteger(statusCode) ||
+    statusCode === 408 ||
+    statusCode === 429 ||
+    statusCode >= 500
+  );
+}
 
 class RequestBodyError extends Error {
   constructor(
@@ -117,6 +149,8 @@ export async function POST(request: Request) {
   if (!file) {
     return Response.json({ error: "File not found" }, { status: 404 });
   }
+  const analysisFileId = file.id;
+  const analysisLawyerId = lawyer.id;
 
   const { data: caseRow } = await supabase
     .from("cases")
@@ -159,15 +193,126 @@ export async function POST(request: Request) {
     );
   }
 
+  const { data: claimData, error: claimError } = await storageClient.rpc(
+    "claim_document_analysis",
+    { p_lawyer_id: lawyer.id, p_file_id: file.id },
+  );
+  if (claimError) {
+    console.error("Document analysis claim failed", claimError);
+    return Response.json(
+      { error: "Unable to start document analysis." },
+      { status: 503 },
+    );
+  }
+
+  if (!isAnalysisClaim(claimData)) {
+    console.error("Document analysis claim returned an invalid response");
+    return Response.json(
+      { error: "Unable to start document analysis." },
+      { status: 503 },
+    );
+  }
+
+  if (claimData.status === "rate_limited") {
+    const retryAfter = claimData.retry_after_seconds;
+    return Response.json(
+      { error: "Analysis limit reached. Try again after the rate limit resets." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After":
+            typeof retryAfter === "number" && Number.isSafeInteger(retryAfter)
+              ? String(retryAfter)
+              : "3600",
+        },
+      },
+    );
+  }
+
+  if (claimData.status === "processing") {
+    return Response.json(
+      { status: "processing" },
+      { status: 202, headers: { "Retry-After": "5" } },
+    );
+  }
+
+  if (claimData.status === "failed_terminal") {
+    return Response.json(
+      {
+        error: "This document could not be analyzed. Upload the document again.",
+        requiresReupload: true,
+      },
+      { status: 409 },
+    );
+  }
+
+  if (
+    claimData.status === "completed" ||
+    claimData.status === "no_text"
+  ) {
+    return Response.json({
+      proposed:
+        typeof claimData.proposed_count === "number"
+          ? claimData.proposed_count
+          : 0,
+      noText: claimData.status === "no_text",
+      replayed: true,
+    });
+  }
+
+  if (
+    claimData.status !== "claimed" ||
+    typeof claimData.lease_token !== "string"
+  ) {
+    console.error("Document analysis claim returned an unknown status");
+    return Response.json(
+      { error: "Unable to start document analysis." },
+      { status: 503 },
+    );
+  }
+
+  const leaseToken = claimData.lease_token;
+  async function failClaim(retryable: boolean): Promise<void> {
+    try {
+      const { error } = await storageClient.rpc("fail_document_analysis", {
+        p_lawyer_id: analysisLawyerId,
+        p_file_id: analysisFileId,
+        p_lease_token: leaseToken,
+        p_retryable: retryable,
+      });
+      if (error) {
+        console.error("Failed to record document analysis failure", error);
+      }
+    } catch (error) {
+      console.error("Failed to record document analysis failure", error);
+    }
+  }
+
+  async function failureResponse(
+    message: string,
+    status: number,
+    retryable = false,
+  ): Promise<Response> {
+    await failClaim(retryable);
+    return Response.json(
+      { error: message, retryable },
+      { status },
+    );
+  }
+
   const { data: document, error: downloadError } = await storageClient.storage
     .from("cases_files")
     .download(file.storage_path);
 
   if (downloadError || !document) {
     console.error("Failed to download source document", downloadError);
-    return Response.json(
-      { error: "The original document could not be retrieved." },
-      { status: 502 },
+    const retryable = isRetryableStorageError(downloadError);
+    return failureResponse(
+      retryable
+        ? "The original document could not be retrieved. Retry the analysis."
+        : "The original document is unavailable. Upload the document again.",
+      retryable ? 502 : 422,
+      retryable,
     );
   }
 
@@ -175,17 +320,27 @@ export async function POST(request: Request) {
     document.size > MAX_DOCUMENT_BYTES ||
     document.size !== storedSize
   ) {
-    return Response.json(
-      { error: "The stored document size does not match its file record." },
-      { status: 409 },
+    return failureResponse(
+      "The stored document size does not match its file record.",
+      409,
     );
   }
 
-  const documentBuffer = Buffer.from(await document.arrayBuffer());
+  let documentBuffer: Buffer;
+  try {
+    documentBuffer = Buffer.from(await document.arrayBuffer());
+  } catch (error) {
+    console.error("Failed to read downloaded source document", error);
+    return failureResponse(
+      "The original document could not be read. Retry the analysis.",
+      502,
+      true,
+    );
+  }
   if (documentBuffer.byteLength !== storedSize) {
-    return Response.json(
-      { error: "The stored document size does not match its file record." },
-      { status: 409 },
+    return failureResponse(
+      "The stored document size does not match its file record.",
+      409,
     );
   }
 
@@ -197,13 +352,10 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     if (error instanceof DocumentProcessingError) {
-      return Response.json({ error: error.message }, { status: error.status });
+      return failureResponse(error.message, error.status);
     }
     console.error("Document extraction failed", error);
-    return Response.json(
-      { error: "The original document could not be processed." },
-      { status: 422 },
-    );
+    return failureResponse("The original document could not be processed.", 422);
   }
 
   const hasText = extractedText.length >= MIN_ANALYSIS_TEXT_CHARS;
@@ -218,53 +370,57 @@ export async function POST(request: Request) {
 
   if (updateError) {
     console.error("Failed to update document extraction metadata", updateError);
-    return Response.json(
-      { error: "Document analysis could not be saved." },
-      { status: 500 },
-    );
+    return failureResponse("Document analysis could not be saved.", 500);
   }
 
-  if (!hasText) {
-    return Response.json({ proposed: 0, noText: true });
+  let proposedTasks: Awaited<ReturnType<typeof extractTasksFromText>> = [];
+  if (hasText) {
+    try {
+      proposedTasks = await extractTasksFromText(extractedText);
+    } catch (error) {
+      console.error("Task extraction failed", error);
+      const retryable =
+        error instanceof TaskExtractionError && error.retryable;
+      const message =
+        error instanceof TaskExtractionError
+          ? error.message
+          : "Task extraction failed. Upload the document again.";
+      return failureResponse(message, retryable ? 502 : 422, retryable);
+    }
   }
 
-  let proposedTasks: Awaited<ReturnType<typeof extractTasksFromText>>;
-  try {
-    proposedTasks = await extractTasksFromText(extractedText);
-  } catch (error) {
-    console.error("Task extraction failed", error);
-    return Response.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Task extraction failed.",
-      },
-      { status: error instanceof Error && error.name === "TimeoutError" ? 504 : 502 },
-    );
-  }
-
-  if (proposedTasks.length === 0) {
-    return Response.json({ proposed: 0 });
-  }
-
-  const { error } = await supabase.from("tasks").insert(
-    proposedTasks.map((task) => ({
-      firm_id: lawyer.firm_id,
-      case_id: file.related_case,
-      source_file_id: file.id,
-      title: task.title,
-      description: task.description,
-      due_date: task.due_date,
-      priority: task.priority,
-      source_excerpt: task.source_excerpt,
-      confidence: task.confidence,
-      status: "propuesta",
-      created_by_ai: true,
-    })),
+  const { data: completionData, error: completionError } = await storageClient.rpc(
+    "complete_document_analysis",
+    {
+      p_lawyer_id: lawyer.id,
+      p_file_id: file.id,
+      p_lease_token: leaseToken,
+      p_tasks: proposedTasks,
+      p_no_text: !hasText,
+    },
   );
 
-  if (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+  if (completionError) {
+    console.error("Failed to save document analysis results", completionError);
+    return failureResponse("Document analysis could not be saved.", 500);
   }
 
-  return Response.json({ proposed: proposedTasks.length });
+  if (
+    !isAnalysisClaim(completionData) ||
+    (completionData.status !== "completed" &&
+      completionData.status !== "no_text")
+  ) {
+    return Response.json(
+      { error: "The analysis claim expired. Upload the document again." },
+      { status: 409 },
+    );
+  }
+
+  return Response.json({
+    proposed:
+      typeof completionData.proposed_count === "number"
+        ? completionData.proposed_count
+        : 0,
+    noText: completionData.status === "no_text",
+  });
 }

@@ -32,6 +32,13 @@ vi.mock("@/utils/ai/extract-document-text", () => ({
   MAX_DOCUMENT_BYTES: 10 * 1024 * 1024,
 }));
 vi.mock("@/utils/ai/extract-tasks", () => ({
+  TaskExtractionError: class TaskExtractionError extends Error {
+    retryable: boolean;
+    constructor(message: string, retryable: boolean) {
+      super(message);
+      this.retryable = retryable;
+    }
+  },
   extractTasksFromText: mocks.extractTasksFromText,
 }));
 
@@ -156,6 +163,16 @@ describe("CRUD route authentication and tenant boundaries", () => {
     updateQuery.eq
       .mockReturnValueOnce(updateQuery)
       .mockResolvedValueOnce({ error: null });
+    const analysisRpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: { status: "claimed", lease_token: "lease-1" },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { status: "completed", proposed_count: 0 },
+        error: null,
+      });
     const supabase = {
       from: vi
         .fn()
@@ -169,6 +186,7 @@ describe("CRUD route authentication and tenant boundaries", () => {
       .mockResolvedValue({ data: new Blob([originalBytes]), error: null });
     const storageFrom = vi.fn(() => ({ download }));
     mocks.createAdminClient.mockReturnValue({
+      rpc: analysisRpc,
       storage: { from: storageFrom },
     });
     const serverExtractedText = `Text extracted by the server from the stored document. ${"Verified source content. ".repeat(10)}`;
@@ -198,5 +216,177 @@ describe("CRUD route authentication and tenant boundaries", () => {
       file.mime_type,
     );
     expect(mocks.extractTasksFromText).toHaveBeenCalledWith(serverExtractedText);
+    expect(analysisRpc).toHaveBeenNthCalledWith(
+      1,
+      "claim_document_analysis",
+      { p_lawyer_id: 7, p_file_id: 99 },
+    );
+    expect(analysisRpc).toHaveBeenNthCalledWith(
+      2,
+      "complete_document_analysis",
+      expect.objectContaining({
+        p_lawyer_id: 7,
+        p_file_id: 99,
+        p_lease_token: "lease-1",
+        p_no_text: false,
+      }),
+    );
+  });
+
+  it("returns the stored result without downloading or analyzing a completed file", async () => {
+    const file = {
+      id: 99,
+      related_case: 42,
+      firm_id: "firm-1",
+      storage_path: "firm-1/42/original.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 4,
+    };
+    const fileQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: file, error: null }),
+    };
+    const caseQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 42 }, error: null }),
+    };
+    const analysisRpc = vi.fn().mockResolvedValue({
+        data: { status: "completed", proposed_count: 2 },
+        error: null,
+      });
+    const supabase = {
+      from: vi.fn().mockReturnValueOnce(fileQuery).mockReturnValueOnce(caseQuery),
+    };
+    mocks.createClient.mockReturnValue(supabase);
+    mocks.createAdminClient.mockReturnValue({ rpc: analysisRpc });
+    mocks.getCurrentLawyer.mockResolvedValue({
+      id: 7,
+      firm_id: "firm-1",
+      full_name: "Test Lawyer",
+      role: "lawyer",
+      firm_name: "Test Firm",
+    });
+
+    const response = await analyzePost(
+      new Request("http://localhost/api/files/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileId: 99 }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      proposed: 2,
+      replayed: true,
+    });
+    expect(analysisRpc).toHaveBeenCalledWith(
+      "claim_document_analysis",
+      { p_lawyer_id: 7, p_file_id: 99 },
+    );
+    expect(mocks.createAdminClient).toHaveBeenCalledOnce();
+    expect(mocks.extractTasksFromText).not.toHaveBeenCalled();
+  });
+
+  it("does not download a document while its analysis is already running", async () => {
+    const file = {
+      id: 99,
+      related_case: 42,
+      firm_id: "firm-1",
+      storage_path: "firm-1/42/original.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 4,
+    };
+    const fileQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: file, error: null }),
+    };
+    const caseQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 42 }, error: null }),
+    };
+    const analysisRpc = vi.fn().mockResolvedValue({
+        data: { status: "processing" },
+        error: null,
+      });
+    const supabase = {
+      from: vi.fn().mockReturnValueOnce(fileQuery).mockReturnValueOnce(caseQuery),
+    };
+    mocks.createClient.mockReturnValue(supabase);
+    mocks.createAdminClient.mockReturnValue({ rpc: analysisRpc });
+    mocks.getCurrentLawyer.mockResolvedValue({
+      id: 7,
+      firm_id: "firm-1",
+      full_name: "Test Lawyer",
+      role: "lawyer",
+      firm_name: "Test Firm",
+    });
+
+    const response = await analyzePost(
+      new Request("http://localhost/api/files/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileId: 99 }),
+      }),
+    );
+
+    expect(response.status).toBe(202);
+    expect(response.headers.get("Retry-After")).toBe("5");
+    expect(mocks.createAdminClient).toHaveBeenCalledOnce();
+    expect(mocks.extractTasksFromText).not.toHaveBeenCalled();
+  });
+
+  it("returns the database rate-limit window without downloading the document", async () => {
+    const file = {
+      id: 99,
+      related_case: 42,
+      firm_id: "firm-1",
+      storage_path: "firm-1/42/original.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 4,
+    };
+    const fileQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: file, error: null }),
+    };
+    const caseQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: 42 }, error: null }),
+    };
+    const analysisRpc = vi.fn().mockResolvedValue({
+      data: { status: "rate_limited", retry_after_seconds: 900 },
+      error: null,
+    });
+    const supabase = {
+      from: vi.fn().mockReturnValueOnce(fileQuery).mockReturnValueOnce(caseQuery),
+    };
+    mocks.createClient.mockReturnValue(supabase);
+    mocks.createAdminClient.mockReturnValue({ rpc: analysisRpc });
+    mocks.getCurrentLawyer.mockResolvedValue({
+      id: 7,
+      firm_id: "firm-1",
+      full_name: "Test Lawyer",
+      role: "lawyer",
+      firm_name: "Test Firm",
+    });
+
+    const response = await analyzePost(
+      new Request("http://localhost/api/files/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileId: 99 }),
+      }),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("900");
+    expect(mocks.createAdminClient).toHaveBeenCalledOnce();
+    expect(mocks.extractTasksFromText).not.toHaveBeenCalled();
   });
 });

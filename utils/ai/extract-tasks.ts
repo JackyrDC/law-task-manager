@@ -21,6 +21,17 @@ const ProposedTasksSchema = z.array(ProposedTaskSchema);
 
 export type ProposedTask = z.infer<typeof ProposedTaskSchema>;
 
+export class TaskExtractionError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "TaskExtractionError";
+  }
+}
+
 function buildSystemPrompt(): string {
   return `You extract actionable legal tasks from a law firm case document.
 
@@ -78,23 +89,38 @@ async function callModel(text: string, previousError?: string): Promise<string> 
     });
   }
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "api-key": apiKey,
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      input,
-      max_output_tokens: 2000,
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(MODEL_REQUEST_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "api-key": apiKey,
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        input,
+        max_output_tokens: 2000,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(MODEL_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new TaskExtractionError(
+      "Could not connect to the AI service. Retry the analysis.",
+      true,
+      error instanceof Error ? { cause: error } : undefined,
+    );
+  }
 
   if (!response.ok) {
-    throw new Error(`Azure Foundry request failed with status ${response.status}.`);
+    const retryable = response.status === 429 || response.status >= 500;
+    throw new TaskExtractionError(
+      retryable
+        ? "The AI service is temporarily unavailable. Retry the analysis."
+        : `Azure Foundry rejected the request with status ${response.status}.`,
+      retryable,
+    );
   }
 
   const result: unknown = await response.json();
