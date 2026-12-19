@@ -20,25 +20,24 @@ Law Task Manager is a web app for law firms to organize cases, documents, and ta
 ```mermaid
 flowchart TD
     A[Select a case and document] --> B[POST original file to /api/files/upload]
-    B --> C[Authenticate and enforce 3 documents/hour per user and IP]
-    C --> D[Upload to Supabase Storage and save metadata]
-    D --> E[Extract text on the server for file metadata]
-    E --> F{At least 200 extracted characters?}
-    F --> G[POST fileId only to /api/files/analyze]
-    G --> H[Check lawyer, firm and case]
-    H --> I[Download original from Storage and extract on server]
-    I --> J{At least 200 extracted characters?}
-    J -->|No| K[Set sin_texto and skip AI analysis]
-    J -->|Yes| L[Send server-extracted text to Azure AI Foundry]
-    L --> M[Validate JSON, fields, and source excerpts]
-    M -->|Invalid| N[Retry once]
-    N --> O[Validate the retry]
-    O -->|Invalid| X[Return an error to the form]
-    M -->|Valid| P{Any suggestions?}
-    O -->|Valid| P
-    P -->|No| Q[Show zero proposed tasks]
-    P -->|Yes| R[Save tasks with proposed status]
-    R --> S[Lawyer reviews and decides]
+    B --> C[Authenticate, verify case, and limit uploads to 3 per hour per lawyer and IP]
+    C --> D[Extract text on the server]
+    D --> E[Upload original to Supabase Storage and save file metadata]
+    E --> F[POST fileId only to /api/files/analyze]
+    F --> G[Verify lawyer, firm, case, and stored path]
+    G --> H[Download original from Storage and extract text again]
+    H --> I{At least 200 extracted characters?}
+    I -->|No| J[Set sin_texto and skip AI analysis]
+    I -->|Yes| K[Send server-extracted text to Azure AI Foundry]
+    K --> L[Validate JSON, fields, and source excerpts]
+    L -->|Invalid| M[Retry once]
+    M --> N[Validate the retry]
+    N -->|Invalid| X[Return an error to the form]
+    L -->|Valid| O{Any suggestions?}
+    N -->|Valid| O
+    O -->|No| P[Show zero proposed tasks]
+    O -->|Yes| Q[Save tasks with proposed status]
+    Q --> R[Lawyer reviews and decides]
 ```
 
 1. The browser uploads only the original document to `/api/files/upload`; it does not extract text for AI analysis. The server validates and extracts text from PDFs with PDF.js and DOCX files with Mammoth.
@@ -160,19 +159,19 @@ Law Task Manager es una aplicación web para que un despacho organice expediente
 ```mermaid
 flowchart TD
     A[Seleccionar expediente y documento] --> B[POST original a /api/files/upload]
-    B --> C[Autenticar y limitar 3 documentos/hora por usuario e IP]
-    C --> D[Subir a Supabase Storage y guardar metadatos]
-    D --> E[Extraer texto en el servidor para metadatos]
+    B --> C[Autenticar, validar expediente y limitar a 3 cargas por hora por abogado e IP]
+    C --> D[Extraer texto en el servidor]
+    D --> E[Subir el original a Supabase Storage y guardar metadatos]
     E --> F[Enviar solo fileId a /api/files/analyze]
-    F --> G[Validar abogado, despacho y expediente]
-    G --> H[Descargar original y extraer texto en el servidor]
+    F --> G[Validar abogado, despacho, expediente y ruta almacenada]
+    G --> H[Descargar el original de Storage y extraer texto de nuevo]
     H --> I{¿Al menos 200 caracteres extraídos?}
-    I -->|No| J[Marcar sin_texto y omitir el análisis]
+    I -->|No| J[Marcar sin_texto y omitir el análisis de IA]
     I -->|Sí| K[Enviar texto extraído en el servidor a Azure AI Foundry]
     K --> L[Validar JSON, campos y fragmentos de origen]
     L -->|Inválida| M[Reintentar una vez]
     M --> N[Validar el reintento]
-    N -->|Inválido| X[Devolver error al formulario]
+    N -->|Inválido| X[Devolver un error al formulario]
     L -->|Válida| O{¿Hay propuestas?}
     N -->|Válido| O
     O -->|No| P[Mostrar cero tareas propuestas]
