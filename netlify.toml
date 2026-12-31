@@ -1,3 +1,8 @@
+[build]
+  # Run pnpm through Corepack (bundled with Node) so the build uses the version
+  # pinned in package.json even when no `pnpm` executable is on the PATH.
+  command = "corepack pnpm run build"
+
 [build.environment]
   # NEXT_PUBLIC_* vars are meant to ship in the client bundle by design (that's
   # what the prefix means) — Netlify's generic secrets scanner doesn't know
