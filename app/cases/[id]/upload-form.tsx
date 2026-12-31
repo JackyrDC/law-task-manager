@@ -171,26 +171,27 @@ export function UploadForm({ caseId }: UploadFormProps) {
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-black/[.08] bg-white p-5 dark:border-white/[.145] dark:bg-zinc-950">
-      <label className="text-sm font-medium text-black dark:text-zinc-50">
+    <div className="bento-card flex flex-col gap-3">
+      <label htmlFor={`document-upload-${caseId}`} className="form-label">
         Upload a document
       </label>
       <input
+        id={`document-upload-${caseId}`}
         type="file"
         accept=".pdf,.docx"
         disabled={isUploading}
         onChange={handleFileChange}
-        className="text-sm text-zinc-700 dark:text-zinc-300"
+        className="field"
       />
       {status && (
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">{status}</p>
+        <p role="status" aria-live="polite" className="muted-text text-sm">{status}</p>
       )}
       {retryFileId !== null && (
         <button
           type="button"
           disabled={isUploading}
           onClick={handleRetry}
-          className="w-fit rounded-md bg-zinc-900 px-3 py-2 text-sm text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          className="button-secondary w-fit disabled:opacity-50"
         >
           {retryAction === "check" ? "Check analysis status" : "Retry analysis"}
         </button>

@@ -1,54 +1,57 @@
 import { login } from "./actions";
+import { ThemeToggle } from "../theme-toggle";
 
 export default async function LoginPage(props: PageProps<"/login">) {
   const { error } = await props.searchParams;
   const errorMessage = Array.isArray(error) ? error[0] : error;
 
   return (
-    <div className="flex flex-1 items-center justify-center bg-zinc-50 px-4 dark:bg-black">
+    <main className="login-frame">
+      <div className="login-theme">
+        <ThemeToggle />
+      </div>
       <form
         action={login}
-        className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-black/[.08] bg-white p-8 dark:border-white/[.145] dark:bg-zinc-950"
+        className="glass-panel login-card flex flex-col gap-5"
       >
-        <h1 className="text-xl font-semibold text-black dark:text-zinc-50">
-          Sign in
-        </h1>
+        <div>
+          <p className="eyebrow">Law Task Manager</p>
+          <h1 className="page-title text-3xl">Sign in</h1>
+          <p className="page-subtitle">Access your firm workspace.</p>
+        </div>
 
         {errorMessage && (
-          <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+          <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
             {errorMessage}
           </p>
         )}
 
-        <label className="flex flex-col gap-1 text-sm text-zinc-700 dark:text-zinc-300">
+        <label className="form-label">
           Email
           <input
             name="email"
             type="email"
             required
             autoComplete="email"
-            className="rounded border border-black/[.08] bg-white px-3 py-2 text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+            className="field"
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-sm text-zinc-700 dark:text-zinc-300">
+        <label className="form-label">
           Password
           <input
             name="password"
             type="password"
             required
             autoComplete="current-password"
-            className="rounded border border-black/[.08] bg-white px-3 py-2 text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+            className="field"
           />
         </label>
 
-        <button
-          type="submit"
-          className="mt-2 rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
-        >
+        <button type="submit" className="button-primary mt-1 w-full">
           Sign in
         </button>
       </form>
-    </div>
+    </main>
   );
 }

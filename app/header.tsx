@@ -1,16 +1,31 @@
+import Link from "next/link";
 import { logout } from "./login/actions";
+import { ThemeToggle } from "./theme-toggle";
 
 export function Header() {
   return (
-    <header className="flex items-center justify-end border-b border-black/[.08] bg-white px-6 py-3 dark:border-white/[.145] dark:bg-zinc-950">
-      <form action={logout}>
-        <button
-          type="submit"
-          className="rounded-full border border-black/[.08] px-4 py-1.5 text-xs font-medium transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a]"
-        >
-          Sign out
-        </button>
-      </form>
+    <header className="app-header">
+      <div className="page-frame header-inner">
+        <Link href="/" className="brand-link" aria-label="Law Task Manager home">
+          <span className="brand-mark" aria-hidden="true">
+            LT
+          </span>
+          <span className="brand-name">Law Task Manager</span>
+        </Link>
+        <nav className="header-nav" aria-label="Main navigation">
+          <Link href="/cases" className="header-link">
+            Cases
+          </Link>
+        </nav>
+        <div className="header-actions">
+          <ThemeToggle />
+          <form action={logout}>
+            <button type="submit" className="button-secondary">
+              Sign out
+            </button>
+          </form>
+        </div>
+      </div>
     </header>
   );
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   PRIORITY_LABELS,
-  STATUS_BORDER_COLORS,
+  STATUS_PILL_CLASSES,
   STATUS_LABELS,
 } from "@/utils/tasks/labels";
 import {
@@ -82,31 +82,31 @@ export function TaskRow({ task, caseId }: TaskRowProps) {
     return (
       <form
         action={handleSave}
-        className={`flex flex-col gap-2 rounded-lg border-2 bg-white p-4 dark:bg-zinc-950 ${STATUS_BORDER_COLORS[task.status] ?? "border-zinc-300 dark:border-zinc-700"}`}
+        className="task-card"
       >
         <input
           name="title"
           defaultValue={task.title}
           required
-          className="rounded border border-black/[.08] bg-white px-3 py-1.5 text-sm text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+          className="field"
         />
         <textarea
           name="description"
           defaultValue={task.description ?? ""}
           rows={2}
-          className="rounded border border-black/[.08] bg-white px-3 py-1.5 text-sm text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+          className="field"
         />
         <div className="flex gap-2">
           <input
             type="date"
             name="due_date"
             defaultValue={task.due_date ?? ""}
-            className="rounded border border-black/[.08] bg-white px-3 py-1.5 text-sm text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+            className="field field-compact"
           />
           <select
             name="priority"
             defaultValue={task.priority}
-            className="rounded border border-black/[.08] bg-white px-3 py-1.5 text-sm text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+            className="field field-compact"
           >
             {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -119,7 +119,7 @@ export function TaskRow({ task, caseId }: TaskRowProps) {
           <button
             type="submit"
             disabled={isBusy}
-            className="rounded-full bg-foreground px-4 py-1.5 text-xs font-medium text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
+            className="button-primary"
           >
             Save
           </button>
@@ -127,7 +127,7 @@ export function TaskRow({ task, caseId }: TaskRowProps) {
             type="button"
             disabled={isBusy}
             onClick={() => setIsEditing(false)}
-            className="rounded-full border border-black/[.08] px-4 py-1.5 text-xs font-medium transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a]"
+            className="button-secondary"
           >
             Cancel
           </button>
@@ -138,41 +138,39 @@ export function TaskRow({ task, caseId }: TaskRowProps) {
 
   return (
     <div
-      className={`flex flex-col gap-2 rounded-lg border-2 bg-white p-4 dark:bg-zinc-950 ${STATUS_BORDER_COLORS[task.status] ?? "border-zinc-300 dark:border-zinc-700"}`}
+      className="task-card"
     >
       <div className="flex items-center justify-between gap-4">
-        <span className="font-medium text-black dark:text-zinc-50">
+        <span className="font-semibold">
           {task.title}
         </span>
-        <span className="text-xs text-zinc-500 dark:text-zinc-400">
+        <span className="pill">
           {PRIORITY_LABELS[task.priority] ?? task.priority}
         </span>
       </div>
 
       {task.description && (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="muted-text text-sm">
           {task.description}
         </p>
       )}
 
       {task.due_date && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          Due {task.due_date}
-        </p>
+        <p className="muted-text text-xs">Due {task.due_date}</p>
       )}
 
       {task.source_excerpt && (
-        <p className="text-xs italic text-zinc-500 dark:text-zinc-500">
+        <p className="quote-card">
           &quot;{task.source_excerpt}&quot;
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="task-actions">
         <select
           value={task.status}
           disabled={isBusy}
           onChange={handleStatusChange}
-          className="rounded border border-black/[.08] bg-white px-3 py-1.5 text-xs text-black dark:border-white/[.145] dark:bg-black dark:text-zinc-50"
+          className="field field-compact"
         >
           {Object.entries(STATUS_LABELS).map(([value, label]) => (
             <option key={value} value={value}>
@@ -180,11 +178,14 @@ export function TaskRow({ task, caseId }: TaskRowProps) {
             </option>
           ))}
         </select>
+        <span className={`pill ${STATUS_PILL_CLASSES[task.status] ?? ""}`}>
+            {STATUS_LABELS[task.status] ?? task.status}
+        </span>
         <button
           type="button"
           disabled={isBusy}
           onClick={() => setIsEditing(true)}
-          className="rounded-full border border-black/[.08] px-4 py-1.5 text-xs font-medium transition-colors hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a]"
+            className="button-secondary"
         >
           Edit
         </button>
@@ -192,7 +193,7 @@ export function TaskRow({ task, caseId }: TaskRowProps) {
           type="button"
           disabled={isBusy}
           onClick={handleDelete}
-          className="rounded-full border border-black/[.08] px-4 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 dark:border-white/[.145] dark:text-red-400 dark:hover:bg-red-950"
+          className="button-danger"
         >
           Delete
         </button>

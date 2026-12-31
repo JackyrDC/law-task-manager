@@ -12,24 +12,50 @@ export default async function Home() {
   return (
     <div className="flex flex-1 flex-col">
       <Header />
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 bg-zinc-50 dark:bg-black">
-        <div className="flex flex-col items-center gap-1 text-center">
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">Signed in as</p>
-          <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
-            {lawyer?.full_name ?? "Unknown lawyer"}
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            {lawyer?.firm_name ?? "Unknown firm"} · {lawyer?.role ?? "no role"}
-          </p>
-        </div>
+      <main className="page-frame page-content">
+        <p className="eyebrow">Workspace overview</p>
+        <div className="bento-grid">
+          <section className="bento-card hero-card bento-span-8">
+            <p className="eyebrow">Your legal workspace</p>
+            <h1 className="page-title">
+              Welcome back, {lawyer?.full_name ?? "Counsel"}
+            </h1>
+            <p className="page-subtitle">
+              Keep your cases, documents, and next steps in one clear view.
+            </p>
+            <Link href="/cases" className="button-primary mt-7 w-fit">
+              Browse cases
+            </Link>
+          </section>
 
-        <Link
-          href="/cases"
-          className="rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc]"
-        >
-          View cases
-        </Link>
-      </div>
+          <section className="bento-card bento-span-4 flex flex-col justify-between gap-8">
+            <div>
+              <p className="eyebrow">Your firm</p>
+              <h2 className="card-title text-2xl">
+                {lawyer?.firm_name ?? "Firm details unavailable"}
+              </h2>
+            </div>
+            <div>
+              <p className="muted-text mb-1 text-sm">Signed in as</p>
+              <p className="font-medium">{lawyer?.role ?? "Role unavailable"}</p>
+            </div>
+          </section>
+
+          <Link
+            href="/cases"
+            className="bento-card bento-span-12 flex flex-col justify-between gap-5 transition-colors hover:bg-[var(--surface-solid)] sm:flex-row sm:items-center"
+          >
+            <div>
+              <p className="eyebrow">Case management</p>
+              <h2 className="card-title text-xl">Open your case list</h2>
+              <p className="page-subtitle">
+                Review documents and keep case tasks moving forward.
+              </p>
+            </div>
+            <span className="button-secondary w-fit">View cases</span>
+          </Link>
+        </div>
+      </main>
     </div>
   );
 }

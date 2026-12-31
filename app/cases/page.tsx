@@ -23,35 +23,47 @@ export default async function CasesPage() {
   return (
     <div className="flex flex-1 flex-col">
       <Header />
-      <div className="flex flex-1 flex-col gap-6 bg-zinc-50 px-6 py-10 dark:bg-black sm:px-16">
-        <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
-          Cases
-        </h1>
-
-        <div className="flex flex-col divide-y divide-black/[.08] rounded-lg border border-black/[.08] bg-white dark:divide-white/[.145] dark:border-white/[.145] dark:bg-zinc-950">
-          {cases?.map((c) => (
-            <Link
-              key={c.id}
-              href={`/cases/${c.id}`}
-              className="flex flex-col gap-1 px-5 py-4 transition-colors hover:bg-black/[.02] dark:hover:bg-white/[.04]"
-            >
-              <div className="flex items-center justify-between gap-4">
-                <span className="font-medium text-black dark:text-zinc-50">
-                  {c.title}
-                </span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {c.reference_code}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-                <span>{(c.case_state as unknown as { state: string } | null)?.state ?? "unknown"}</span>
-                <span>·</span>
-                <span>{(c.lawyers as unknown as { full_name: string } | null)?.full_name ?? "Unassigned"}</span>
-              </div>
-            </Link>
-          ))}
+      <main className="page-frame page-content">
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">Workspace</p>
+            <h1 className="page-title">Cases</h1>
+            <p className="page-subtitle">
+              Browse your firm&apos;s active matters and their next steps.
+            </p>
+          </div>
+          <span className="pill">{cases?.length ?? 0} cases</span>
         </div>
-      </div>
+
+        {cases?.length ? (
+          <div className="case-grid">
+            {cases.map((c) => (
+              <Link
+                key={c.id}
+                href={`/cases/${c.id}`}
+                className="case-card"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="card-title">{c.title}</h2>
+                  <span className="pill shrink-0">
+                    {(c.case_state as unknown as { state: string } | null)?.state ?? "Unknown"}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1 text-sm">
+                  <span className="font-medium">{c.reference_code}</span>
+                  <span className="muted-text">
+                    {(c.lawyers as unknown as { full_name: string } | null)?.full_name ?? "Unassigned"}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className="glass-panel empty-state">
+            No cases are available for this firm yet.
+          </div>
+        )}
+      </main>
     </div>
   );
 }
